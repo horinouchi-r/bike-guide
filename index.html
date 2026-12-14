@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>自転車撮影ガイド</title>
+<style>
+:root{--ac:#c8ff3d;--bg:#000;--ink:#fff;--panel:rgba(18,18,18,.92)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;overflow:hidden;touch-action:manipulation}
+button,select,input{font:inherit;color:inherit}
+button{background:rgba(40,40,40,.8);border:1px solid rgba(255,255,255,.25);border-radius:22px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#app{position:fixed;inset:0;display:grid;place-items:center}
+#stage{position:relative;overflow:hidden;background:#111}
+#stage video,#stage #ghost,#stage svg{position:absolute;inset:0;width:100%;height:100%}
+#stage video{object-fit:fill}
+#ghost{object-fit:fill;opacity:.4;pointer-events:none;display:none}
+svg{pointer-events:none;overflow:visible}
+#hud{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.pill{background:rgba(0,0,0,.6);border-radius:16px;padding:4px 12px;font-variant-numeric:tabular-nums;font-size:14px;border:1px solid rgba(255,255,255,.2)}
+.pill.ok{background:var(--ac);color:#000;border-color:var(--ac);font-weight:600}
+#side{position:fixed;right:max(12px,env(safe-area-inset-right));top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px}
+#shot{width:72px;height:72px;border-radius:50%;background:#fff;border:5px solid rgba(255,255,255,.4);background-clip:padding-box;padding:0}
+#shot:active{transform:scale(.94)}
+#panel{position:fixed;top:0;bottom:0;left:0;width:min(340px,80vw);background:var(--panel);padding:max(14px,env(safe-area-inset-top)) 16px 20px max(16px,env(safe-area-inset-left));overflow-y:auto;transform:translateX(-105%);transition:transform .2s;z-index:5}
+#panel.open{transform:none}
+#panel h2{font-size:17px;margin:4px 0 10px}
+#panel label{display:block;margin:12px 0 2px;font-size:14px;color:#ddd}
+#panel label span{float:right;color:var(--ac);font-variant-numeric:tabular-nums}
+#panel input[type=range]{width:100%;height:32px;accent-color:var(--ac)}
+#panel select{width:100%;min-height:44px;background:#222;border:1px solid #444;border-radius:10px;padding:0 10px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.row button{flex:1 1 auto}
+.chk{display:flex!important;align-items:center;gap:10px;min-height:40px}
+.chk input{width:22px;height:22px;accent-color:var(--ac)}
+.hint{font-size:13px;color:#aaa;margin-top:14px}
+#start,#rot,#prev{position:fixed;inset:0;z-index:10;display:grid;place-items:center;text-align:center;padding:24px;background:#0b0b0b}
+#start div,#rot div{max-width:520px}
+#start h1{font-size:32px;line-height:1.1;margin:0 0 12px}
+#start p{color:#bbb;margin:0 0 18px}
+#start button{background:var(--ac);color:#000;border:0;font-weight:700;font-size:17px;padding:0 28px}
+#start svg{position:static;width:min(300px,70vw);height:auto;margin-bottom:16px}
+#err{color:#ff8a8a;margin-top:14px}
+#rot{display:none;z-index:8;background:rgba(0,0,0,.85)}
+#prev{display:none;background:#000;grid-template-rows:1fr auto;gap:10px;padding:10px}
+#prev img{max-width:100%;max-height:100%;object-fit:contain;place-self:center}
+@media (orientation:portrait){#rot.on{display:grid}}
+@media (prefers-reduced-motion:reduce){#panel{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <video id="vid" playsinline muted autoplay></video>
+    <img id="ghost" alt="">
+    <svg id="ov"></svg>
+  </div>
+</div>
+
+<div id="hud">
+  <span class="pill" id="lvR">回転 --</span>
+  <span class="pill" id="lvP">上下 --</span>
+</div>
+
+<div id="side">
+  <button id="menu" aria-label="設定">設定</button>
+  <button id="shot" aria-label="撮影"></button>
+  <button id="lensBtn" aria-label="レンズ切替">レンズ</button>
+</div>
+
+<div id="panel" aria-label="ガイド設定">
+  <h2>ガイド設定</h2>
+  <label for="preset">車種プリセット</label>
+  <select id="preset">
+    <option value="road">ロード / ピスト（700c）</option>
+    <option value="mtb">MTB 29er</option>
+    <option value="mtb27">MTB 27.5</option>
+    <option value="mini">ミニベロ（20インチ）</option>
+  </select>
+  <label for="wd">ホイール径 <span id="wdV"></span></label>
+  <input type="range" id="wd" min="10" max="45" step="0.1">
+  <label for="wb">ホイールベース <span id="wbV"></span></label>
+  <input type="range" id="wb" min="20" max="70" step="0.1">
+  <label for="gy">地面の位置 <span id="gyV"></span></label>
+  <input type="range" id="gy" min="50" max="98" step="0.1">
+  <label for="ox">左右の位置 <span id="oxV"></span></label>
+  <input type="range" id="ox" min="-20" max="20" step="0.1">
+  <label for="col">ガイドの色</label>
+  <select id="col">
+    <option value="#c8ff3d">ライム</option>
+    <option value="#ffffff">白</option>
+    <option value="#000000">黒</option>
+    <option value="#ff3b6b">ピンク</option>
+  </select>
+  <label class="chk"><input type="checkbox" id="grid"> 3分割グリッド</label>
+  <label class="chk"><input type="checkbox" id="horiz" checked> 水平ライン（傾きに連動）</label>
+  <div id="zoomBox" hidden>
+    <label for="zoom">ズーム <span id="zoomV"></span></label>
+    <input type="range" id="zoom" min="1" max="3" step="0.1">
+  </div>
+  <label for="lens">レンズ</label>
+  <select id="lens"></select>
+
+  <h2 style="margin-top:22px">重ね合わせ</h2>
+  <label for="gop">前の写真の濃さ <span id="gopV"></span></label>
+  <input type="range" id="gop" min="0" max="80" step="1" value="40">
+  <div class="row">
+    <button id="gLoad">写真を選ぶ</button>
+    <button id="gOff">重ねない</button>
+  </div>
+  <input type="file" id="gFile" accept="image/*" hidden>
+
+  <h2 style="margin-top:22px">水平計</h2>
+  <div class="row">
+    <button id="cal">今の状態を0°にする</button>
+    <button id="calR">校正を戻す</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="inv"> 向きが逆に動くときはオン</label>
+  <p class="hint">使い方：前後のタイヤを円に、接地点を地面ラインに合わせます。円がきれいに重なり、水平計が2つとも緑になれば、真横から撮れています。望遠レンズ（2x〜3x）で離れて撮ると歪みません。</p>
+  <div class="row"><button id="close">閉じる</button></div>
+</div>
+
+<div id="rot" class="on"><div><p style="font-size:18px">iPhoneを横向きにしてください</p><p style="color:#aaa">画面の縦向きロックがオンなら、コントロールセンターでオフにします。</p></div></div>
+
+<div id="prev">
+  <img id="pImg" alt="撮影した写真">
+  <div class="row" style="justify-content:center">
+    <button id="pSave">保存 / 共有</button>
+    <button id="pGhost">次の撮影に重ねる</button>
+    <button id="pClose">撮り直す・閉じる</button>
+  </div>
+</div>
+
+<div id="start"><div>
+  <svg viewBox="0 0 300 140" aria-hidden="true">
+    <line x1="0" y1="128" x2="300" y2="128" stroke="#c8ff3d" stroke-width="2"/>
+    <circle cx="75" cy="88" r="40" fill="none" stroke="#c8ff3d" stroke-width="2"/>
+    <circle cx="225" cy="88" r="40" fill="none" stroke="#c8ff3d" stroke-width="2"/>
+    <path d="M75 88 L125 92 L185 40 L120 40 Z M125 92 L110 30 M185 40 L225 88 M180 30 L185 40" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <line x1="0" y1="88" x2="300" y2="88" stroke="#c8ff3d" stroke-width="1" stroke-dasharray="4 4"/>
+  </svg>
+  <h1>自転車撮影ガイド</h1>
+  <p>ホイールの円と地面のラインに自転車を合わせ、水平計を見ながら真横から撮影します。iPhoneは横向きで使ってください。</p>
+  <button id="go">カメラを起動</button>
+  <div id="err"></div>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const vid = $('vid'), stage = $('stage'), ov = $('ov'), ghost = $('ghost');
+const PRESETS = {
+  // 自転車の全長が画面幅の約80%になるように：wd=ホイール径(幅%), wb=ホイールベース(幅%)
+  road: {wd: 32.4, wb: 47.6},
+  mtb:  {wd: 33.0, wb: 47.0},
+  mtb27:{wd: 31.5, wb: 48.5},
+  mini: {wd: 22.0, wb: 58.0}
+};
+const DEF = {preset:'road', wd:32.4, wb:47.6, gy:80, ox:0, col:'#c8ff3d', grid:false, horiz:true, gop:40, inv:null, cal:[0,0]};
+let S = {...DEF};
+try { Object.assign(S, JSON.parse(localStorage.getItem('bikeGuide') || '{}')); } catch(e) {}
+const save = () => { try { localStorage.setItem('bikeGuide', JSON.stringify(S)); } catch(e) {} };
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (S.inv === null) S.inv = false;
+
+let stream = null, track = null, devices = [], devIdx = 0;
+let roll = 0, pitch = 0, rawRoll = 0, rawPitch = 0, hasMotion = false;
+
+/* ---------- レイアウト ---------- */
+function layout() {
+  const vw = innerWidth, vh = innerHeight;
+  const ar = (vid.videoWidth && vid.videoHeight) ? vid.videoWidth / vid.videoHeight : 16/9;
+  let w = vw, h = vw / ar;
+  if (h > vh) { h = vh; w = vh * ar; }
+  stage.style.width = w + 'px'; stage.style.height = h + 'px';
+  $('rot').classList.toggle('on', vh > vw);
+  draw();
+}
+
+/* ---------- ガイド描画 ---------- */
+function draw() {
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (!W) return;
+  ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const c = S.col, sw = Math.max(1.5, W / 700);
+  const r = S.wd / 100 * W / 2, wb = S.wb / 100 * W;
+  const cx = W / 2 + S.ox / 100 * W, gy = S.gy / 100 * H, hy = gy - r;
+  const rx = cx - wb / 2, fx = cx + wb / 2;
+  const dash = `stroke-dasharray="${sw*4} ${sw*4}"`;
+  const L = (x1,y1,x2,y2,extra='') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${sw}" ${extra}/>`;
+  let g = '';
+  if (S.grid) for (const k of [1,2]) { g += L(W*k/3,0,W*k/3,H,'opacity=".35"') + L(0,H*k/3,W,H*k/3,'opacity=".35"'); }
+  g += L(0, gy, W, gy);                                   // 地面
+  g += L(0, hy, W, hy, dash + ' opacity=".7"');           // ハブの高さ
+  g += L(rx, hy - r - 20, rx, gy, dash + ' opacity=".7"'); // 後ハブ縦
+  g += L(fx, hy - r - 20, fx, gy, dash + ' opacity=".7"'); // 前ハブ縦
+  g += L(cx, 0, cx, H, 'opacity=".25"');                   // 中心
+  for (const x of [rx, fx]) {
+    g += `<circle cx="${x}" cy="${hy}" r="${r}" fill="none" stroke="${c}" stroke-width="${sw}"/>`;
+    g += `<circle cx="${x}" cy="${hy}" r="${r*0.82}" fill="none" stroke="${c}" stroke-width="${sw*0.6}" opacity=".45"/>`;
+    g += L(x - 12, hy, x + 12, hy) + L(x, hy - 12, x, hy + 12);
+    g += `<circle cx="${x}" cy="${gy}" r="${sw*2.5}" fill="${c}"/>`;
+  }
+  if (S.horiz && hasMotion) {
+    const ok = Math.abs(roll) < 0.5;
+    g += `<g transform="rotate(${roll.toFixed(2)} ${W/2} ${H/2})"><line x1="${W*0.3}" y1="${H/2}" x2="${W*0.7}" y2="${H/2}" stroke="${ok ? '#c8ff3d' : '#ff4d4d'}" stroke-width="${sw*1.5}"/></g>`;
+    g += L(W*0.28, H/2, W*0.31, H/2, 'stroke="#fff"') + L(W*0.69, H/2, W*0.72, H/2, 'stroke="#fff"');
+  }
+  ov.innerHTML = g;
+}
+
+/* ---------- 水平計（加速度センサー） ---------- */
+let gx = 0, gyv = 0, gz = 0, first = true;
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
+  hasMotion = true;
+  // 仕様上は「上向き」のベクトル。iOSは符号が逆なので反転する
+  let s = isIOS ? -1 : 1; if (S.inv) s = -s;
+  const x = a.x * s, y = a.y * s, z = a.z * s, k = first ? 1 : 0.15; first = false;
+  gx += (x - gx) * k; gyv += (y - gyv) * k; gz += (z - gz) * k;
+  const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+  const sx = gx * Math.cos(ang) - gyv * Math.sin(ang);
+  const sy = gx * Math.sin(ang) + gyv * Math.cos(ang);
+  const n = Math.hypot(gx, gyv, gz) || 1;
+  rawRoll = Math.atan2(sx, sy) * 180 / Math.PI;
+  rawPitch = Math.asin(Math.max(-1, Math.min(1, gz / n))) * 180 / Math.PI;
+  roll = rawRoll - S.cal[0]; pitch = rawPitch - S.cal[1];
+}
+function hud() {
+  if (hasMotion) {
+    const rr = Math.abs(roll), pp = Math.abs(pitch);
+    $('lvR').textContent = `回転 ${rr.toFixed(1)}°`;
+    $('lvP').textContent = `${pitch > 0.05 ? '下向き' : pitch < -0.05 ? '上向き' : '上下'} ${pp.toFixed(1)}°`;
+    $('lvR').classList.toggle('ok', rr < 0.5);
+    $('lvP').classList.toggle('ok', pp < 0.7);
+    if (S.horiz) draw();
+  }
+  requestAnimationFrame(hud);
+}
+
+/* ---------- カメラ ---------- */
+async function listCams() {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    devices = all.filter(d => d.kind === 'videoinput' && !/front|前面|フロント/i.test(d.label));
+  } catch(e) { devices = []; }
+  const sel = $('lens'); sel.innerHTML = '';
+  devices.forEach((d, i) => { const o = document.createElement('option'); o.value = i; o.textContent = d.label || ('カメラ ' + (i+1)); sel.appendChild(o); });
+  const cur = track && track.getSettings().deviceId;
+  const i = devices.findIndex(d => d.deviceId === cur); if (i >= 0) { devIdx = i; sel.value = i; }
+  $('lensBtn').hidden = devices.length < 2;
+}
+async function startCam(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const v = {width: {ideal: 3840}, height: {ideal: 2160}};
+  if (deviceId) v.deviceId = {exact: deviceId}; else v.facingMode = {ideal: 'environment'};
+  stream = await navigator.mediaDevices.getUserMedia({video: v, audio: false});
+  vid.srcObject = stream; track = stream.getVideoTracks()[0];
+  await vid.play().catch(() => {});
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (caps.zoom) {
+    const z = $('zoom'); z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, 10); z.step = caps.zoom.step || 0.1;
+    z.value = track.getSettings().zoom || caps.zoom.min; $('zoomV').textContent = (+z.value).toFixed(1) + 'x';
+    $('zoomBox').hidden = false;
+  } else $('zoomBox').hidden = true;
+}
+vid.addEventListener('loadedmetadata', layout);
+vid.addEventListener('resize', layout);
+
+$('go').addEventListener('click', async () => {
+  $('err').textContent = '';
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+      try { await DeviceMotionEvent.requestPermission(); } catch(e) {}
+    }
+    addEventListener('devicemotion', onMotion);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('このブラウザではカメラが使えません。HTTPSのページをSafariで開いてください。');
+    await startCam();
+    await listCams();
+    $('start').style.display = 'none';
+    layout();
+  } catch(e) {
+    $('err').textContent = (e && e.name === 'NotAllowedError') ? 'カメラへのアクセスが許可されていません。設定 → Safari → カメラ で許可してください。' : ('カメラを起動できませんでした：' + (e.message || e));
+  }
+});
+
+$('lensBtn').addEventListener('click', async () => {
+  if (devices.length < 2) return;
+  devIdx = (devIdx + 1) % devices.length;
+  await startCam(devices[devIdx].deviceId).catch(()=>{}); $('lens').value = devIdx; layout();
+});
+$('lens').addEventListener('change', async e => {
+  devIdx = +e.target.value; await startCam(devices[devIdx].deviceId).catch(()=>{}); layout();
+});
+$('zoom').addEventListener('input', e => {
+  $('zoomV').textContent = (+e.target.value).toFixed(1) + 'x';
+  track && track.applyConstraints({advanced: [{zoom: +e.target.value}]}).catch(()=>{});
+});
+
+/* ---------- 設定UI ---------- */
+const fmt = {wd: v => v.toFixed(1) + '%', wb: v => v.toFixed(1) + '%', gy: v => v.toFixed(1) + '%', ox: v => (v > 0 ? '+' : '') + v.toFixed(1) + '%'};
+function syncUI() {
+  for (const k of ['wd','wb','gy','ox']) { $(k).value = S[k]; $(k + 'V').textContent = fmt[k](+S[k]); }
+  $('preset').value = S.preset; $('col').value = S.col; $('grid').checked = S.grid; $('horiz').checked = S.horiz;
+  $('gop').value = S.gop; $('gopV').textContent = S.gop + '%'; ghost.style.opacity = S.gop / 100;
+  $('inv').checked = S.inv;
+}
+for (const k of ['wd','wb','gy','ox']) $(k).addEventListener('input', e => { S[k] = +e.target.value; $(k + 'V').textContent = fmt[k](S[k]); draw(); save(); });
+$('preset').addEventListener('change', e => { S.preset = e.target.value; Object.assign(S, PRESETS[S.preset]); syncUI(); draw(); save(); });
+$('col').addEventListener('change', e => { S.col = e.target.value; draw(); save(); });
+$('grid').addEventListener('change', e => { S.grid = e.target.checked; draw(); save(); });
+$('horiz').addEventListener('change', e => { S.horiz = e.target.checked; draw(); save(); });
+$('inv').addEventListener('change', e => { S.inv = e.target.checked; first = true; save(); });
+$('gop').addEventListener('input', e => { S.gop = +e.target.value; $('gopV').textContent = S.gop + '%'; ghost.style.opacity = S.gop / 100; save(); });
+$('cal').addEventListener('click', () => { S.cal = [rawRoll, rawPitch]; save(); });
+$('calR').addEventListener('click', () => { S.cal = [0, 0]; save(); });
+$('menu').addEventListener('click', () => $('panel').classList.toggle('open'));
+$('close').addEventListener('click', () => $('panel').classList.remove('open'));
+
+/* ---------- 重ね合わせ ---------- */
+let ghostURL = null;
+function setGhost(blob) {
+  if (ghostURL) URL.revokeObjectURL(ghostURL);
+  ghostURL = blob ? URL.createObjectURL(blob) : null;
+  ghost.src = ghostURL || ''; ghost.style.display = blob ? 'block' : 'none';
+}
+$('gLoad').addEventListener('click', () => $('gFile').click());
+$('gFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) setGhost(f); e.target.value = ''; });
+$('gOff').addEventListener('click', () => setGhost(null));
+
+/* ---------- 撮影 ---------- */
+let lastBlob = null, prevURL = null;
+$('shot').addEventListener('click', () => {
+  if (!vid.videoWidth) return;
+  const cv = document.createElement('canvas'); cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  cv.getContext('2d').drawImage(vid, 0, 0);
+  cv.toBlob(b => {
+    lastBlob = b; if (prevURL) URL.revokeObjectURL(prevURL); prevURL = URL.createObjectURL(b);
+    $('pImg').src = prevURL; $('prev').style.display = 'grid';
+  }, 'image/jpeg', 0.95);
+});
+$('pSave').addEventListener('click', async () => {
+  if (!lastBlob) return;
+  const name = 'bike-' + new Date().toLocaleString('sv').replace(/\D/g, '').slice(0, 14) + '.jpg';
+  const file = new File([lastBlob], name, {type: 'image/jpeg'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file]}); return; } catch(e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = prevURL; a.download = name; a.click();
+});
+$('pGhost').addEventListener('click', () => { if (lastBlob) setGhost(lastBlob); $('prev').style.display = 'none'; });
+$('pClose').addEventListener('click', () => { $('prev').style.display = 'none'; });
+
+addEventListener('resize', layout);
+addEventListener('orientationchange', () => setTimeout(layout, 300));
+syncUI(); layout(); requestAnimationFrame(hud);
+}
+</script>
+</body>
